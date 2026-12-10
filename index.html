@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>판결문 텍스트 분석 체험: 워드클라우드와 의미망</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;800&family=Noto+Serif+KR:wght@700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: 법률 텍스트 분석 결과를 동료에게 보여 주는 차분한 그래픽
+   IDEA 중앙은행 보고서의 도판처럼, 한 장의 큰 그림과 옆의 괘선 숫자 칼럼
+   PICTURE 원형으로 짜 맞춘 워드클라우드, 손대면 단어가 떠오르고 나머지는 물러남
+   COLOUR 흰 바탕, 먹 #14161a, 짙은 청록 #0b5d63 주색, 주홍 #d1495b는 1위 단어와 선택에만
+   TYPE Noto Serif KR 제목 + Noto Sans KR 본문·단어
+   LAYOUT 청록 머리띠 위 제목, 아래 조작 줄, 구름 2/3 + 순위 칼럼 1/3; 폰에서는 제목·구름·조작·순위 순 */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d1416);--ink:light-dark(#14161a,#e7ecec);--mute:light-dark(#5d666b,#9aa7aa);--rule:light-dark(#dde3e3,#253235);--surf:light-dark(#f4f7f6,#131d20);--teal:light-dark(#0b5d63,#5fc4c0);--band:light-dark(#0b5d63,#0a3a3e);--acc:light-dark(#d1495b,#ff7a6b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{word-break:keep-all;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif;overflow-x:clip}
+.wrap{max-width:1240px;margin:0 auto;padding-inline:max(4vw,16px)}
+button,input,textarea{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{background:var(--band);color:#fff;padding-block:clamp(22px,3.4vw,40px) clamp(18px,2.6vw,28px)}
+.top h1{font:700 clamp(30px,4.4vw,46px)/1.1 "Noto Serif KR",serif;letter-spacing:-.02em;margin:0 0 10px;text-wrap:balance}
+.top p{margin:0;max-width:62ch;color:#d6ecea;font-size:16px}
+.top b{color:#fff}
+</style>
+<style>
+.tabs{display:flex;gap:8px;margin:16px 0 0;flex-wrap:wrap}
+.tabs button{min-height:44px;padding:0 18px;border-radius:999px;border:1px solid rgba(255,255,255,.45);background:transparent;color:#fff;font-weight:700;cursor:pointer}
+.tabs button[aria-pressed=true]{background:#fff;color:#0b5d63;border-color:#fff}
+.tabs button:hover:not([aria-pressed=true]){background:rgba(255,255,255,.14)}
+[hidden]{display:none!important}
+</style>
+<header class="top">
+  <div class="wrap">
+    <h1>판결문 텍스트 분석 체험</h1>
+    <p id="sum">단어를 불러오는 중입니다.</p>
+    <p id="sumNet" hidden>경영성과급의 임금성을 다룬 판결 <b>4건</b>에서 함께 등장하는 단어를 선으로 이었습니다. 원이 클수록 자주 나온 단어이고, 선이 굵을수록 함께 나온 횟수가 많습니다.</p>
+    <nav class="tabs" aria-label="보기 선택">
+      <button data-view="wordcloud" aria-pressed="true">워드클라우드</button>
+      <button data-view="network" aria-pressed="false">의미망</button>
+    </nav>
+  </div>
+</header>
+
+<div id="v-wordcloud">
+
+<style>
+.ctl{border-bottom:1px solid var(--rule);padding-block:14px}
+.ctl .wrap{display:flex;flex-wrap:wrap;gap:12px 22px;align-items:flex-end}
+.grp{display:flex;flex-direction:column;gap:5px}
+.grp>span{font-size:13px;color:var(--mute)}
+.seg{display:flex;border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.seg button{border:0;background:var(--bg);min-height:42px;padding:0 14px;cursor:pointer;white-space:nowrap}
+.seg button+button{border-left:1px solid var(--rule)}
+.seg button[aria-pressed=true]{background:var(--teal);color:var(--bg);font-weight:700}
+.seg button:hover:not([aria-pressed=true]){background:var(--surf)}
+.rng{display:flex;align-items:center;gap:10px;min-height:42px}
+.rng output{font-variant-numeric:tabular-nums;font-weight:700;width:2.4em}
+input[type=range]{accent-color:var(--teal);width:150px;height:28px}
+.btn{min-height:42px;padding:0 16px;border-radius:10px;border:1px solid var(--teal);background:var(--bg);color:var(--teal);font-weight:700;cursor:pointer;white-space:nowrap}
+.btn:hover{background:var(--surf)}
+.srch{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.srch input{width:9em;min-height:42px;padding:0 12px;border:1px solid var(--rule);border-radius:10px;background:var(--bg);font-size:16px}
+.chip{min-height:34px;padding:0 11px;border-radius:999px;border:1px solid var(--rule);background:var(--surf);cursor:pointer;font-size:14px}
+.chip:hover{border-color:var(--teal)}
+</style>
+<section class="ctl" aria-label="조작">
+  <div class="wrap">
+    <label class="grp"><span>단어 수</span><span class="rng"><input id="n" type="range" min="15" max="68" step="1"><output id="nOut">68</output></span></label>
+    <div class="grp"><span>색상</span><div class="seg" id="pal"><button data-v="teal">청록</button><button data-v="ink">먹과 인주</button><button data-v="multi">다채</button></div></div>
+    <div class="grp"><span>모양</span><div class="seg" id="shape"><button data-v="circle">원형</button><button data-v="rect">사각</button></div></div>
+    <div class="grp"><span>방향</span><div class="seg" id="ori"><button data-v="h">가로만</button><button data-v="m">세로 섞기</button></div></div>
+    <div class="grp"><span>배치</span><button class="btn" id="shuffle">새로 배치</button></div>
+    <div class="grp"><span>글자로 찾기</span><div class="srch"><input id="q" type="search" placeholder="예: 금" autocomplete="off"><button class="chip" data-q="금">금</button><button class="chip" data-q="정">정</button><button class="chip" data-q="퇴직">퇴직</button><button class="chip" data-q="근">근</button></div></div>
+  </div>
+</section>
+
+<style>
+.main{display:grid;gap:24px;padding-block:22px 10px}
+@media(min-width:900px){.main{grid-template-columns:minmax(0,1fr) 300px;align-items:start}}
+.fig{position:relative;height:clamp(340px,64vw,640px)}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.fig .wait{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute)}
+.w{cursor:pointer;transition:opacity .25s}
+.w text{animation:pop .6s cubic-bezier(.2,.8,.25,1.15) both;animation-delay:var(--d);transform-box:fill-box;transform-origin:center}
+@keyframes pop{from{opacity:0;transform:scale(.35)}}
+svg.dim .w{opacity:.13}
+svg.dim .w.on{opacity:1}
+.tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);padding:8px 12px;border-radius:8px;font-size:14px;line-height:1.4;white-space:nowrap;opacity:0;transform:translate(-50%,calc(-100% - 14px));transition:opacity .15s;z-index:2}
+.tip b{font-size:16px}
+.note{font-size:13px;color:var(--mute);margin:6px 0 0}
+.p-teal{--k0:var(--acc);--k1:light-dark(#0b5d63,#5fc4c0);--k2:light-dark(#2f8f8a,#86cfc9);--k3:light-dark(#5f7f80,#8fa8a8);--k4:light-dark(#93a6a3,#6d8584)}
+.p-ink{--k0:light-dark(#c8102e,#ff5a5f);--k1:light-dark(#14161a,#f1f1ee);--k2:light-dark(#3c4048,#c9cbcf);--k3:light-dark(#6e737b,#999da5);--k4:light-dark(#a3a7ad,#6a6e76)}
+.p-multi{--k0:var(--acc);--k1:light-dark(#0b5d63,#5fc4c0);--k2:light-dark(#2d5ea8,#82a9ea);--k3:light-dark(#d98a1c,#f2b85a);--k4:light-dark(#7a4e9c,#bb9ad8);--k5:light-dark(#3f8f5a,#7cc79a);--k6:light-dark(#8d969c,#7b858d)}
+</style>
+<main class="wrap main">
+  <div>
+    <div class="fig" id="fig">
+      <svg id="cloud" role="img" aria-label="임금 관련 핵심어 워드클라우드"></svg>
+      <div class="wait" id="wait">글꼴을 불러오는 중…</div>
+      <div class="tip" id="tip"></div>
+    </div>
+    <p class="note">빈도는 원본 그림의 글자 크기로 추정한 예시 값입니다. 아래 ‘데이터 바꾸기’에서 실제 값을 넣을 수 있습니다.</p>
+  </div>
+
+<style>
+.side{display:grid;gap:18px}
+@media(min-width:600px) and (max-width:899px){.side{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+.card{background:var(--surf);border:1px solid var(--rule);border-radius:12px;padding:16px 18px}
+.card h2{font-size:16px;margin:0 0 10px;font-weight:700}
+.det .big{font:800 clamp(34px,4vw,44px)/1.1 "Noto Sans KR",sans-serif;letter-spacing:-.02em;margin:0 0 10px}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;margin:0}
+.stats dt{font-size:13px;color:var(--mute)}
+.stats dd{margin:0;font-weight:700;font-size:18px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.rel{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.rel .chip{background:var(--bg)}
+.hint{color:var(--mute);margin:0;font-size:15px}
+.rank{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.rank button{display:grid;grid-template-columns:1.8em 5.2em minmax(0,1fr) 2.4em;align-items:center;gap:8px;width:100%;border:0;background:none;padding:5px 4px;border-radius:6px;cursor:pointer;text-align:left}
+.rank button:hover,.rank button.on{background:var(--bg)}
+.rank .no{color:var(--mute);font-size:13px;font-variant-numeric:tabular-nums;text-align:right}
+.rank .bar{height:10px;border-radius:5px;background:var(--teal)}
+.rank li:first-child .bar{background:var(--acc)}
+.rank .v{text-align:right;font-variant-numeric:tabular-nums;font-size:14px;color:var(--mute)}
+</style>
+  <aside class="side">
+    <section class="card det" id="det" aria-live="polite"></section>
+    <section class="card">
+      <h2>빈도 상위 12개</h2>
+      <ol class="rank" id="rank"></ol>
+    </section>
+  </aside>
+</main>
+
+<style>
+.data{padding-block:8px 40px}
+.data details{border-top:1px solid var(--rule);padding-top:14px}
+.data summary{cursor:pointer;font-weight:700;min-height:32px}
+.data textarea{width:100%;min-height:200px;padding:12px;border:1px solid var(--rule);border-radius:10px;background:var(--bg);font-size:16px;line-height:1.5;margin-top:10px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:10px}
+.msg{font-size:14px;color:var(--mute)}
+</style>
+<section class="wrap data">
+  <details>
+    <summary>데이터 바꾸기</summary>
+    <p class="hint">한 줄에 ‘단어 빈도’를 적습니다. 쉼표나 탭으로 나눠도 됩니다. 예: 임금 100</p>
+    <textarea id="ta" spellcheck="false"></textarea>
+    <div class="row"><button class="btn" id="apply">적용</button><button class="btn" id="reset">예시 값으로 되돌리기</button><button class="btn" id="copy">목록 복사</button><span class="msg" id="msg"></span></div>
+  </details>
+</section>
+</div>
+
+<style>
+.netfig{position:relative;height:clamp(420px,72vh,760px);border:1px solid var(--rule);border-radius:12px;background:var(--surf);overflow:hidden;margin-top:18px;touch-action:none}
+.netfig svg{display:block;width:100%;height:100%}
+.nl{stroke:var(--ink);stroke-opacity:.14}
+.nt{fill:var(--ink);pointer-events:none;font-family:"Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif}
+.nn{cursor:pointer;stroke:var(--bg);stroke-width:1}
+svg.pick .nn,svg.pick .nt{opacity:.15}
+svg.pick .nl{stroke-opacity:.04}
+svg.pick .nn.on,svg.pick .nt.on{opacity:1}
+svg.pick .nl.on{stroke-opacity:.55;stroke:var(--teal)}
+.ninfo{position:absolute;left:12px;right:12px;bottom:12px;max-width:640px;padding:12px 14px;border-radius:10px;background:var(--bg);border:1px solid var(--rule);font-size:14px;line-height:1.5;display:none}
+.ninfo b.nm{font-size:17px}
+.lg{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--mute);align-items:center;min-height:42px}
+.lg i{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+</style>
+<div id="v-network" hidden>
+<section class="ctl" aria-label="의미망 조작">
+  <div class="wrap">
+    <label class="grp"><span>최소 가중치 (함께 나온 횟수)</span><span class="rng"><input id="wSlider" type="range" min="3" max="12" value="4"><output id="wVal">4</output></span></label>
+    <div class="grp"><span>단어 찾기</span><div class="srch"><input id="nq" type="search" placeholder="예: 지급" autocomplete="off"></div></div>
+    <div class="grp"><span>배치</span><button class="btn" id="nReset">다시 펼치기</button></div>
+    <div class="grp"><span>색상 구분</span><div class="lg">
+      <span><i style="background:#D85A30"></i>4건 공통</span>
+      <span><i style="background:#7F77DD"></i>판결1·3 (삼성전자)</span>
+      <span><i style="background:#378ADD"></i>판결2 (보증보험)</span>
+      <span><i style="background:#1D9E75"></i>판결4 (SK하이닉스)</span>
+      <span><i style="background:#888780"></i>기타</span>
+    </div></div>
+  </div>
+</section>
+<main class="wrap" style="padding-bottom:40px">
+  <div class="netfig" id="net"><div class="ninfo" id="ninfo" aria-live="polite"></div></div>
+  <p class="note">원을 누르면 연결된 단어만 남습니다. 원을 끌어 옮길 수 있고, 휠이나 두 손가락으로 확대·축소합니다. 빈 곳을 누르면 선택이 풀립니다.</p>
+</main>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<script>
+{
+const DATA={"nodes":[{"id":"사업부문","freq":18,"f1":9,"f2":0,"f3":9,"f4":0,"dc":0.167,"docs":2},{"id":"근로제공","freq":22,"f1":5,"f2":7,"f3":8,"f4":2,"dc":0.192,"docs":4},{"id":"달성률","freq":9,"f1":1,"f2":5,"f3":1,"f4":2,"dc":0.141,"docs":4},{"id":"기각","freq":8,"f1":2,"f2":2,"f3":2,"f4":2,"dc":0.128,"docs":4},{"id":"밀접하게 관련","freq":10,"f1":3,"f2":2,"f3":3,"f4":2,"dc":0.154,"docs":4},{"id":"근로복지","freq":4,"f1":1,"f2":1,"f3":1,"f4":1,"dc":0.128,"docs":4},{"id":"단체협약","freq":8,"f1":1,"f2":3,"f3":1,"f4":3,"dc":0.192,"docs":4},{"id":"인센티브","freq":18,"f1":7,"f2":0,"f3":8,"f4":3,"dc":0.205,"docs":3},{"id":"대법원","freq":15,"f1":3,"f2":5,"f3":3,"f4":4,"dc":0.192,"docs":4},{"id":"원심","freq":31,"f1":10,"f2":9,"f3":10,"f4":2,"dc":0.205,"docs":4},{"id":"정기적","freq":12,"f1":4,"f2":2,"f3":3,"f4":3,"dc":0.205,"docs":4},{"id":"EVA","freq":27,"f1":11,"f2":0,"f3":11,"f4":5,"dc":0.282,"docs":3},{"id":"매출","freq":13,"f1":6,"f2":0,"f3":6,"f4":1,"dc":0.167,"docs":3},{"id":"평가","freq":43,"f1":18,"f2":4,"f3":18,"f4":3,"dc":0.436,"docs":4},{"id":"노동조합","freq":9,"f1":0,"f2":4,"f3":0,"f4":5,"dc":0.064,"docs":2},{"id":"재무성과","freq":8,"f1":4,"f2":0,"f3":4,"f4":0,"dc":0.154,"docs":2},{"id":"근로","freq":10,"f1":4,"f2":2,"f3":4,"f4":0,"dc":0.141,"docs":3},{"id":"이익분배금","freq":8,"f1":0,"f2":0,"f3":0,"f4":8,"dc":0.103,"docs":1},{"id":"특별성과급","freq":29,"f1":0,"f2":29,"f3":0,"f4":0,"dc":0.308,"docs":1},{"id":"사용자","freq":10,"f1":2,"f2":4,"f3":2,"f4":2,"dc":0.205,"docs":4},{"id":"지급대상","freq":11,"f1":5,"f2":1,"f3":5,"f4":0,"dc":0.167,"docs":3},{"id":"경영성과","freq":22,"f1":5,"f2":8,"f3":5,"f4":4,"dc":0.359,"docs":4},{"id":"성과 인센티브","freq":32,"f1":16,"f2":0,"f3":16,"f4":0,"dc":0.41,"docs":2},{"id":"임금","freq":19,"f1":4,"f2":10,"f3":4,"f4":1,"dc":0.256,"docs":4},{"id":"상고","freq":21,"f1":3,"f2":8,"f3":3,"f4":7,"dc":0.115,"docs":4},{"id":"근로의 대가","freq":24,"f1":7,"f2":7,"f3":7,"f4":3,"dc":0.41,"docs":4},{"id":"재직자 조건","freq":10,"f1":0,"f2":10,"f3":0,"f4":0,"dc":0.128,"docs":1},{"id":"목표 인센티브","freq":45,"f1":23,"f2":0,"f3":22,"f4":0,"dc":0.539,"docs":2},{"id":"지급기준","freq":26,"f1":4,"f2":6,"f3":4,"f4":12,"dc":0.308,"docs":4},{"id":"취업규칙","freq":15,"f1":3,"f2":4,"f3":3,"f4":5,"dc":0.269,"docs":4},{"id":"달성도","freq":10,"f1":5,"f2":0,"f3":5,"f4":0,"dc":0.154,"docs":2},{"id":"이익","freq":13,"f1":5,"f2":2,"f3":5,"f4":1,"dc":0.244,"docs":4},{"id":"계속적","freq":13,"f1":4,"f2":2,"f3":4,"f4":3,"dc":0.231,"docs":4},{"id":"지급의무","freq":13,"f1":4,"f2":3,"f3":4,"f4":2,"dc":0.269,"docs":4},{"id":"전략과제","freq":15,"f1":8,"f2":0,"f3":7,"f4":0,"dc":0.192,"docs":2},{"id":"목표","freq":23,"f1":3,"f2":13,"f3":4,"f4":3,"dc":0.231,"docs":4},{"id":"등급","freq":15,"f1":7,"f2":0,"f3":7,"f4":1,"dc":0.18,"docs":3},{"id":"근로자","freq":61,"f1":20,"f2":12,"f3":21,"f4":8,"dc":0.59,"docs":4},{"id":"경영성과급","freq":30,"f1":2,"f2":2,"f3":2,"f4":24,"dc":0.282,"docs":4},{"id":"지급률","freq":54,"f1":18,"f2":9,"f3":18,"f4":9,"dc":0.474,"docs":4},{"id":"상여기초금액","freq":10,"f1":5,"f2":0,"f3":5,"f4":0,"dc":0.09,"docs":2},{"id":"퇴직금","freq":15,"f1":3,"f2":5,"f3":3,"f4":4,"dc":0.154,"docs":4},{"id":"노사합의","freq":20,"f1":0,"f2":13,"f3":0,"f4":7,"dc":0.18,"docs":2},{"id":"당기순이익","freq":12,"f1":0,"f2":11,"f3":0,"f4":1,"dc":0.154,"docs":2},{"id":"지표","freq":14,"f1":7,"f2":0,"f3":7,"f4":0,"dc":0.18,"docs":2},{"id":"배분","freq":9,"f1":2,"f2":1,"f3":2,"f4":4,"dc":0.167,"docs":4},{"id":"평균임금","freq":23,"f1":6,"f2":6,"f3":6,"f4":5,"dc":0.372,"docs":4},{"id":"영업이익","freq":12,"f1":1,"f2":0,"f3":1,"f4":10,"dc":0.167,"docs":3},{"id":"사업부","freq":21,"f1":11,"f2":0,"f3":10,"f4":0,"dc":0.128,"docs":2},{"id":"사기 진작","freq":5,"f1":1,"f2":1,"f3":1,"f4":2,"dc":0.128,"docs":4},{"id":"배점","freq":6,"f1":3,"f2":0,"f3":3,"f4":0,"dc":0.077,"docs":2},{"id":"기초금액","freq":9,"f1":4,"f2":1,"f3":4,"f4":0,"dc":0.115,"docs":3},{"id":"생산량","freq":5,"f1":0,"f2":0,"f3":0,"f4":5,"dc":0.064,"docs":1},{"id":"근로제공과 직접적","freq":7,"f1":3,"f2":0,"f3":2,"f4":2,"dc":0.154,"docs":3},{"id":"사후적 분배","freq":4,"f1":2,"f2":0,"f3":2,"f4":0,"dc":0.09,"docs":2},{"id":"사후적 정산","freq":4,"f1":2,"f2":0,"f3":2,"f4":0,"dc":0.09,"docs":2}],"edges":[{"s":"사업부문","t":"평가","w":14},{"s":"사업부문","t":"근로자","w":10},{"s":"사업부문","t":"등급","w":10},{"s":"사업부문","t":"지급률","w":10},{"s":"사업부문","t":"목표 인센티브","w":6},{"s":"사업부문","t":"전략과제","w":5},{"s":"근로제공","t":"근로자","w":15},{"s":"근로제공","t":"목표","w":6},{"s":"근로제공","t":"전략과제","w":5},{"s":"근로제공","t":"EVA","w":4},{"s":"근로제공","t":"근로의 대가","w":4},{"s":"근로제공","t":"밀접하게 관련","w":4},{"s":"근로제공","t":"특별성과급","w":4},{"s":"근로제공","t":"당기순이익","w":4},{"s":"달성률","t":"목표","w":9},{"s":"달성률","t":"지급률","w":5},{"s":"달성률","t":"평가","w":3},{"s":"기각","t":"원심","w":5},{"s":"기각","t":"상고","w":4},{"s":"밀접하게 관련","t":"근로의 대가","w":6},{"s":"밀접하게 관련","t":"지급의무","w":6},{"s":"밀접하게 관련","t":"근로제공과 직접적","w":5},{"s":"밀접하게 관련","t":"대법원","w":4},{"s":"근로복지","t":"근로의 대가","w":4},{"s":"근로복지","t":"근로자","w":4},{"s":"근로복지","t":"배분","w":4},{"s":"근로복지","t":"사기 진작","w":4},{"s":"근로복지","t":"이익","w":4},{"s":"근로복지","t":"평균임금","w":4},{"s":"단체협약","t":"근로자","w":6},{"s":"단체협약","t":"취업규칙","w":6},{"s":"단체협약","t":"계속적","w":5},{"s":"단체협약","t":"정기적","w":5},{"s":"단체협약","t":"근로의 대가","w":4},{"s":"단체협약","t":"급여규정","w":4},{"s":"단체협약","t":"노동관행","w":4},{"s":"단체협약","t":"대법원","w":4},{"s":"단체협약","t":"사용자","w":4},{"s":"단체협약","t":"지급의무","w":4},{"s":"단체협약","t":"평균임금","w":4},{"s":"인센티브","t":"평균임금","w":6},{"s":"인센티브","t":"근로자","w":4},{"s":"인센티브","t":"평가","w":4},{"s":"대법원","t":"지급의무","w":8},{"s":"대법원","t":"근로의 대가","w":7},{"s":"대법원","t":"근로계약","w":6},{"s":"대법원","t":"계속적","w":4},{"s":"대법원","t":"근로자","w":4},{"s":"대법원","t":"급여규정","w":4},{"s":"대법원","t":"노동관행","w":4},{"s":"대법원","t":"사용자","w":4},{"s":"대법원","t":"정기적","w":4},{"s":"대법원","t":"취업규칙","w":4},{"s":"대법원","t":"평균임금","w":4},{"s":"원심","t":"파기","w":10},{"s":"원심","t":"상고","w":9},{"s":"원심","t":"경영성과급","w":6},{"s":"원심","t":"환송","w":6},{"s":"원심","t":"평균임금성","w":6},{"s":"원심","t":"근로의 대가","w":5},{"s":"원심","t":"임금","w":4},{"s":"원심","t":"목표 인센티브","w":4},{"s":"원심","t":"퇴직금","w":4},{"s":"정기적","t":"계속적","w":12},{"s":"정기적","t":"근로자","w":9},{"s":"정기적","t":"근로의 대가","w":8},{"s":"정기적","t":"사용자","w":8},{"s":"정기적","t":"지급의무","w":6},{"s":"정기적","t":"취업규칙","w":6},{"s":"정기적","t":"근로계약","w":4},{"s":"정기적","t":"급여규정","w":4},{"s":"정기적","t":"노동관행","w":4},{"s":"정기적","t":"평균임금","w":4},{"s":"정기적","t":"임금","w":4},{"s":"EVA","t":"성과 인센티브","w":14},{"s":"EVA","t":"사업부","w":10},{"s":"EVA","t":"지급률","w":9},{"s":"EVA","t":"근로자","w":8},{"s":"EVA","t":"배분","w":6},{"s":"EVA","t":"이익","w":4},{"s":"EVA","t":"근로","w":4},{"s":"EVA","t":"경영성과","w":4},{"s":"매출","t":"재무성과","w":6},{"s":"매출","t":"전략과제","w":6},{"s":"매출","t":"평가","w":6},{"s":"매출","t":"달성도","w":6},{"s":"매출","t":"등급","w":4},{"s":"매출","t":"이익","w":4},{"s":"매출","t":"지표","w":4},{"s":"평가","t":"지급률","w":17},{"s":"평가","t":"등급","w":15},{"s":"평가","t":"목표 인센티브","w":12},{"s":"평가","t":"근로자","w":11},{"s":"평가","t":"전략과제","w":9},{"s":"평가","t":"이익","w":8},{"s":"평가","t":"달성도","w":8},{"s":"평가","t":"지표","w":8},{"s":"평가","t":"재무성과","w":6},{"s":"평가","t":"상여기초금액","w":4},{"s":"평가","t":"사업부","w":4},{"s":"평가","t":"성과 인센티브","w":4},{"s":"평가","t":"경영성과","w":4},{"s":"평가","t":"배점","w":4},{"s":"평가","t":"목표","w":4},{"s":"노동조합","t":"노사합의","w":5},{"s":"노동조합","t":"경영성과급","w":5},{"s":"재무성과","t":"등급","w":6},{"s":"재무성과","t":"전략과제","w":5},{"s":"재무성과","t":"이익","w":4},{"s":"재무성과","t":"달성도","w":4},{"s":"재무성과","t":"지표","w":4},{"s":"근로","t":"성과 인센티브","w":4},{"s":"근로","t":"경영성과","w":4},{"s":"근로","t":"사후적 분배","w":4},{"s":"근로","t":"사후적 정산","w":4},{"s":"이익분배금","t":"경영성과급","w":5},{"s":"이익분배금","t":"영업이익","w":5},{"s":"이익분배금","t":"근로자","w":4},{"s":"특별성과급","t":"노사합의","w":8},{"s":"특별성과급","t":"목표","w":7},{"s":"특별성과급","t":"근로자","w":6},{"s":"특별성과급","t":"당기순이익","w":6},{"s":"특별성과급","t":"재직자 조건","w":6},{"s":"특별성과급","t":"지급률","w":6},{"s":"특별성과급","t":"임금","w":5},{"s":"특별성과급","t":"평균임금","w":5},{"s":"특별성과급","t":"경영성과","w":4},{"s":"특별성과급","t":"근로의 대가","w":4},{"s":"사용자","t":"계속적","w":8},{"s":"사용자","t":"근로의 대가","w":8},{"s":"사용자","t":"근로자","w":8},{"s":"사용자","t":"정기적","w":8},{"s":"사용자","t":"임금","w":5},{"s":"사용자","t":"취업규칙","w":5},{"s":"사용자","t":"급여규정","w":4},{"s":"사용자","t":"노동관행","w":4},{"s":"사용자","t":"지급의무","w":4},{"s":"사용자","t":"평균임금","w":4},{"s":"지급대상","t":"지급근거","w":6},{"s":"지급대상","t":"지급기준","w":5},{"s":"지급대상","t":"근로자","w":4},{"s":"지급대상","t":"취업규칙","w":4},{"s":"지급대상","t":"계속적","w":4},{"s":"지급대상","t":"목표 인센티브","w":4},{"s":"경영성과","t":"성과 인센티브","w":6},{"s":"경영성과","t":"목표 인센티브","w":6},{"s":"경영성과","t":"목표","w":5},{"s":"경영성과","t":"지급률","w":5},{"s":"경영성과","t":"사후적 분배","w":4},{"s":"경영성과","t":"사후적 정산","w":4},{"s":"경영성과","t":"근로자","w":4},{"s":"성과 인센티브","t":"사업부","w":16},{"s":"성과 인센티브","t":"근로자","w":12},{"s":"성과 인센티브","t":"지급률","w":10},{"s":"성과 인센티브","t":"근로의 대가","w":6},{"s":"성과 인센티브","t":"목표 인센티브","w":4},{"s":"성과 인센티브","t":"근로제공과 직접적","w":4},{"s":"성과 인센티브","t":"임금","w":4},{"s":"임금","t":"근로의 대가","w":9},{"s":"임금","t":"근로자","w":5},{"s":"임금","t":"계속적","w":4},{"s":"상고","t":"퇴직금","w":4},{"s":"상고","t":"경영성과급","w":4},{"s":"상고","t":"평균임금성","w":4},{"s":"근로의 대가","t":"근로자","w":14},{"s":"근로의 대가","t":"평균임금","w":10},{"s":"근로의 대가","t":"지급의무","w":9},{"s":"근로의 대가","t":"계속적","w":8},{"s":"근로의 대가","t":"임금","w":9},{"s":"근로의 대가","t":"근로계약","w":4},{"s":"근로의 대가","t":"급여규정","w":4},{"s":"근로의 대가","t":"노동관행","w":4},{"s":"근로의 대가","t":"취업규칙","w":4},{"s":"근로의 대가","t":"배분","w":4},{"s":"근로의 대가","t":"사기 진작","w":4},{"s":"근로의 대가","t":"이익","w":4},{"s":"재직자 조건","t":"특별성과급","w":6},{"s":"목표 인센티브","t":"지급률","w":12},{"s":"목표 인센티브","t":"근로자","w":10},{"s":"목표 인센티브","t":"상여기초금액","w":8},{"s":"목표 인센티브","t":"등급","w":6},{"s":"목표 인센티브","t":"배점","w":6},{"s":"목표 인센티브","t":"지표","w":6},{"s":"목표 인센티브","t":"지급기준","w":6},{"s":"목표 인센티브","t":"전략과제","w":5},{"s":"목표 인센티브","t":"계속적","w":4},{"s":"목표 인센티브","t":"임금성","w":4},{"s":"사기 진작","t":"근로자","w":5},{"s":"사기 진작","t":"배분","w":5},{"s":"사기 진작","t":"이익","w":4},{"s":"사기 진작","t":"평균임금","w":4},{"s":"지급기준","t":"경영성과급","w":7},{"s":"지급기준","t":"취업규칙","w":6},{"s":"지급기준","t":"목표 인센티브","w":6},{"s":"지급기준","t":"근로자","w":5},{"s":"지급기준","t":"노사합의","w":5},{"s":"지급기준","t":"지급률","w":5},{"s":"지급기준","t":"목표","w":4},{"s":"지급기준","t":"지급대상","w":5},{"s":"취업규칙","t":"계속적","w":7},{"s":"취업규칙","t":"근로자","w":9},{"s":"취업규칙","t":"지급의무","w":4},{"s":"취업규칙","t":"평균임금","w":4},{"s":"취업규칙","t":"경영성과급","w":4},{"s":"달성도","t":"전략과제","w":4},{"s":"달성도","t":"지표","w":4},{"s":"이익","t":"등급","w":4},{"s":"이익","t":"전략과제","w":4},{"s":"이익","t":"근로자","w":4},{"s":"이익","t":"배분","w":4},{"s":"이익","t":"평균임금","w":4},{"s":"계속적","t":"근로자","w":10},{"s":"계속적","t":"지급의무","w":6},{"s":"계속적","t":"평균임금","w":4},{"s":"지급의무","t":"근로자","w":4},{"s":"지급의무","t":"노동관행","w":5},{"s":"지급의무","t":"평균임금","w":4},{"s":"지급의무","t":"근로제공과 직접적","w":4},{"s":"전략과제","t":"근로자","w":5},{"s":"전략과제","t":"등급","w":5},{"s":"전략과제","t":"지급률","w":4},{"s":"전략과제","t":"지표","w":6},{"s":"목표","t":"당기순이익","w":8},{"s":"목표","t":"지급률","w":10},{"s":"목표","t":"노사합의","w":7},{"s":"목표","t":"근로자","w":6},{"s":"목표","t":"기준표","w":4},{"s":"목표","t":"구상금","w":4},{"s":"등급","t":"근로자","w":6},{"s":"등급","t":"지급률","w":8},{"s":"등급","t":"상여기초금액","w":4},{"s":"등급","t":"지표","w":4},{"s":"근로자","t":"지급률","w":10},{"s":"근로자","t":"평균임금","w":9},{"s":"근로자","t":"사업부","w":6},{"s":"근로자","t":"배분","w":5},{"s":"근로자","t":"당기순이익","w":4},{"s":"근로자","t":"경영성과급","w":4},{"s":"경영성과급","t":"영업이익","w":7},{"s":"경영성과급","t":"노사합의","w":6},{"s":"경영성과급","t":"평균임금성","w":6},{"s":"경영성과급","t":"지급률","w":5},{"s":"경영성과급","t":"평균임금","w":4},{"s":"지급률","t":"상여기초금액","w":6},{"s":"지급률","t":"사업부","w":10},{"s":"지급률","t":"배점","w":4},{"s":"지급률","t":"지표","w":4},{"s":"지급률","t":"기준표","w":4},{"s":"지급률","t":"노사합의","w":5},{"s":"지급률","t":"당기순이익","w":5},{"s":"지급률","t":"영업이익","w":4},{"s":"지급률","t":"생산량","w":4},{"s":"지급률","t":"기초금액","w":5},{"s":"퇴직금","t":"평균임금","w":9},{"s":"노사합의","t":"당기순이익","w":4},{"s":"지표","t":"배점","w":6},{"s":"배분","t":"평균임금","w":4}]};
+const box=document.getElementById('net'),info=document.getElementById('ninfo');
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function nColor(d){
+  if(d.docs===4) return '#D85A30';
+  if(d.f1>0&&d.f3>0&&d.f2===0&&d.f4===0) return '#7F77DD';
+  if(d.f2>0&&d.f1===0&&d.f3===0&&d.f4===0) return '#378ADD';
+  if(d.f4>0&&d.f1===0&&d.f2===0&&d.f3===0) return '#1D9E75';
+  return '#888780';
+}
+let touched=false,fitT=0;
+let minW=4,svg=null,g=null,zoom=null,sim=null,picked=null,q='',cur={edges:[],vn:[]};
+const mxF=Math.max(...DATA.nodes.map(n=>n.freq));
+const nodes=DATA.nodes.map(d=>({...d}));
+const nMap=Object.fromEntries(nodes.map(n=>[n.id,n]));
+const R=d=>4+16*(d.freq/mxF);
+
+function init(){
+  if(svg||typeof d3==='undefined')return !!svg;
+  svg=d3.select(box).insert('svg',':first-child');
+  g=svg.append('g');
+  zoom=d3.zoom().scaleExtent([0.3,4]).on('zoom',e=>{g.attr('transform',e.transform);if(e.sourceEvent)touched=true});
+  svg.call(zoom).on('click',e=>{if(e.target===svg.node()){picked=null;mark()}});
+  return true;
+}
+function draw(){
+  if(!init())return;
+  const W=box.clientWidth,H=box.clientHeight;if(W<60||H<60)return;
+  const edges=DATA.edges.filter(e=>e.w>=minW&&nMap[e.s]&&nMap[e.t]);
+  const used=new Set();edges.forEach(e=>{used.add(e.s);used.add(e.t)});
+  const vn=nodes.filter(n=>used.has(n.id));
+  cur={edges,vn};
+  if(picked&&!used.has(picked))picked=null;
+  g.selectAll('*').remove();
+  if(sim)sim.stop();
+  const small=W<600;
+  sim=d3.forceSimulation(vn)
+    .force('link',d3.forceLink(edges.map(e=>({source:e.s,target:e.t,w:e.w}))).id(d=>d.id).distance(small?55:70).strength(e=>0.05+0.15*(e.w/17)))
+    .force('charge',d3.forceManyBody().strength(small?-120:-180))
+    .force('center',d3.forceCenter(W/2,H/2))
+    .force('x',d3.forceX(W/2).strength(small?0.06:0.02)).force('y',d3.forceY(H/2).strength(0.04))
+    .force('collision',d3.forceCollide().radius(d=>6+18*(d.freq/mxF)));
+  const mxW=Math.max(1,...edges.map(e=>e.w));
+  const link=g.append('g').selectAll('line').data(sim.force('link').links()).join('line').attr('class','nl').attr('stroke-width',d=>0.5+4*(d.w/mxW));
+  const node=g.append('g').selectAll('circle').data(vn).join('circle').attr('class','nn').attr('r',R).attr('fill',nColor).attr('fill-opacity',.88)
+    .call(d3.drag().on('start',(e,d)=>{if(!e.active)sim.alphaTarget(0.3).restart();d.fx=d.x;d.fy=d.y})
+      .on('drag',(e,d)=>{d.fx=e.x;d.fy=e.y;touched=true}).on('end',(e,d)=>{if(!e.active)sim.alphaTarget(0);d.fx=null;d.fy=null}))
+    .on('click',(e,d)=>{e.stopPropagation();picked=picked===d.id?null:d.id;mark()});
+  const label=g.append('g').selectAll('text').data(vn).join('text').attr('class','nt').text(d=>d.id)
+    .attr('font-size',d=>Math.max(10,Math.min(13,5+10*(d.freq/mxF)))).attr('text-anchor','middle')
+    .attr('data-small',d=>R(d)>8?null:1);
+  sim.on('tick',()=>{
+    link.attr('x1',d=>d.source.x).attr('y1',d=>d.source.y).attr('x2',d=>d.target.x).attr('y2',d=>d.target.y);
+    node.attr('cx',d=>d.x).attr('cy',d=>d.y);
+    label.attr('x',d=>d.x).attr('y',d=>d.y-R(d)-4);
+  });
+  mark();
+  // 펼쳐진 뒤 그래프 전체가 화면에 들어오도록 한 번 맞춤 (그 사이 직접 움직였으면 두지 않음)
+  touched=false;clearTimeout(fitT);fitT=setTimeout(fit,1400);
+}
+function fit(){
+  if(touched||!cur.vn.length)return;
+  const W=box.clientWidth,H=box.clientHeight,pad=28;
+  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+  cur.vn.forEach(d=>{const r=R(d)+14;x0=Math.min(x0,d.x-r-20);x1=Math.max(x1,d.x+r+20);y0=Math.min(y0,d.y-r-12);y1=Math.max(y1,d.y+r)});
+  const k=Math.min(1.25,(W-pad)/(x1-x0),(H-pad)/(y1-y0));
+  const t=d3.zoomIdentity.translate(W/2-k*(x0+x1)/2,H/2-k*(y0+y1)/2).scale(k);
+  svg.transition().duration(500).call(zoom.transform,t);
+}
+// 선택하거나 검색한 단어와 그 이웃만 또렷하게
+function mark(){
+  if(!svg)return;
+  let on=null,lines=()=>false;
+  if(picked){
+    on=new Set([picked]);
+    cur.edges.forEach(e=>{if(e.s===picked)on.add(e.t);if(e.t===picked)on.add(e.s)});
+    lines=d=>d.source.id===picked||d.target.id===picked;
+  }else if(q){
+    on=new Set(cur.vn.filter(n=>n.id.includes(q)).map(n=>n.id));
+    lines=d=>on.has(d.source.id)&&on.has(d.target.id);
+  }
+  svg.classed('pick',!!on);
+  g.selectAll('.nn').classed('on',d=>!!on&&on.has(d.id));
+  g.selectAll('.nt').classed('on',d=>!!on&&on.has(d.id)).attr('opacity',d=>(on&&on.has(d.id))||R(d)>8?null:0);
+  g.selectAll('.nl').classed('on',d=>!!on&&lines(d));
+  if(picked){
+    const d=nMap[picked];
+    const nb=cur.edges.filter(e=>e.s===picked||e.t===picked).map(e=>({name:e.s===picked?e.t:e.s,w:e.w})).sort((a,b)=>b.w-a.w);
+    info.style.display='block';
+    info.innerHTML='<b class="nm" style="color:'+nColor(d)+'">'+esc(d.id)+'</b> · 빈도 '+d.freq+' · 연결중심성 '+(d.dc*100).toFixed(1)+'% · 판결 '+d.docs+'건에 등장<br>함께 나온 단어: '+(nb.length?nb.slice(0,10).map(n=>esc(n.name)+'('+n.w+')').join(', '):'없음');
+  }else if(q){
+    info.style.display='block';
+    info.innerHTML='‘'+esc(q)+'’ 포함 단어 <b>'+on.size+'개</b>'+(on.size?': '+[...on].map(esc).join(', '):'');
+  }else info.style.display='none';
+}
+function spread(){nodes.forEach(n=>{delete n.x;delete n.y;delete n.vx;delete n.vy;delete n.fx;delete n.fy});if(svg)svg.call(zoom.transform,d3.zoomIdentity);draw()}
+document.getElementById('wSlider').addEventListener('input',e=>{minW=+e.target.value;document.getElementById('wVal').value=minW;spread()});
+document.getElementById('nReset').addEventListener('click',spread);
+document.getElementById('nq').addEventListener('input',e=>{q=e.target.value.trim();picked=null;mark()});
+let lw=0,lh=0,rt=0;
+new ResizeObserver(()=>{clearTimeout(rt);rt=setTimeout(()=>{const w=box.clientWidth,h=box.clientHeight;if(w<60||h<60)return;if(Math.abs(w-lw)>40||Math.abs(h-lh)>40){lw=w;lh=h;draw()}},150)}).observe(box);
+if(typeof d3==='undefined'){info.style.display='block';info.textContent='그래프 라이브러리를 불러오지 못했습니다. 인터넷 연결을 확인하고 새로고침해 주세요.'}
+
+// 보기 전환: 주소 끝의 #wordcloud, #network 로도 바로 열림
+const views=['wordcloud','network'];
+function show(v){
+  if(!views.includes(v))v='wordcloud';
+  views.forEach(x=>document.getElementById('v-'+x).hidden=x!==v);
+  document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===v));
+  document.getElementById('sum').hidden=v!=='wordcloud';
+  document.getElementById('sumNet').hidden=v!=='network';
+}
+document.querySelectorAll('.tabs button').forEach(b=>b.addEventListener('click',()=>{try{history.replaceState(null,'','#'+b.dataset.view)}catch(e){location.hash=b.dataset.view}show(b.dataset.view)}));
+addEventListener('hashchange',()=>show(location.hash.slice(1)));
+show(location.hash.slice(1));
+}
+</script>
+
+<script>
+{
+const SAMPLE=[["임금",100],["근로",90],["규정",78],["제공",64],["통상",60],["수당",56],["금품",50],["산정",46],["평균",40],["퇴직금",32],["기준",30],["사용",28],["의무",28],["단체",28],["휴가",26],["정기",26],["근무",24],["계속",24],["제도",24],["대상",24],["대가",22],["발생",20],["쟁의",20],["취업규칙",18],["상여금",16],["합의",16],["적용",15],["일률",15],["고정",14],["기간",14],["소정",14],["조건",12],["정근",12],["실제",12],["보수",12],["퇴직",12],["시행",12],["운영",12],["구체",12],["노사",12],["계약",12],["성과급",12],["모두",10],["직접",10],["명목",10],["노무",10],["요건",10],["개인",10],["제외",10],["이전",10],["해석",10],["현실",10],["기록",10],["추가",10],["다수",10],["기업",10],["결근",10],["개정",10],["취지",10],["금액",10],["월차",8],["달리",8],["법률",8],["임원",8],["물품",8],["부담",8],["일부",8],["관계",8]];
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const FONT='"Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif';
+const svg=$("cloud"),fig=$("fig"),tip=$("tip");
+const cv=document.createElement("canvas").getContext("2d");
+let data=SAMPLE.slice();
+const st={n:68,pal:"teal",shape:"circle",ori:"h",seed:7};
+try{Object.assign(st,JSON.parse(localStorage.getItem("wc-prefs-v1")||"{}"))}catch(e){}
+try{const d=JSON.parse(localStorage.getItem("wc-data-v1")||"null");if(Array.isArray(d)&&d.length)data=d}catch(e){}
+let words=[],total=0,hov=null,pin=null,q="",ready=false,lastW=0,lastH=0;
+
+const save=()=>{try{localStorage.setItem("wc-prefs-v1",JSON.stringify(st))}catch(e){}};
+const wt=i=>i<8?800:i<24?700:500;
+const PAL={
+  teal:i=>i===0?0:i<6?1:i<20?2:(i%2?3:4),
+  ink:i=>i===0?0:i<6?1:i<20?2:(i%2?3:4),
+  multi:i=>i===0?0:i<34?1+((i-1)%5):6
+};
+
+function prep(){
+  const all=data.slice().sort((a,b)=>b[1]-a[1]);
+  const nIn=$("n");nIn.max=all.length;nIn.min=Math.min(15,all.length);
+  st.n=Math.max(+nIn.min,Math.min(st.n,all.length));nIn.value=st.n;$("nOut").value=st.n;
+  words=all.slice(0,st.n);total=words.reduce((a,b)=>a+b[1],0);
+  const t3=words.slice(0,3);
+  const share=Math.round(t3.reduce((a,b)=>a+b[1],0)/total*100);
+  $("sum").innerHTML=`단어 <b>${words.length}개</b> 가운데 <b>${t3.map(d=>esc(d[0])).join("·")}</b> 세 단어가 빈도 합계의 <b>${share}%</b>를 차지합니다. 단어에 마우스를 올리거나 눌러 보세요.`;
+}
+
+function layout(W,H){
+  const pad=6,cx=W/2,cy=H/2,rx=W/2-pad,ry=H/2-pad,circ=st.shape==="circle";
+  const fmax=words[0][1],fmin=words[words.length-1][1];
+  const rel=words.map(([,f])=>0.17+0.83*Math.pow(fmax===fmin?1:(f-fmin)/(fmax-fmin),0.85));
+  const boxes=(k,fl=11)=>words.map(([w,f],i)=>{const s=Math.max(fl,k*rel[i]);cv.font=`${wt(i)} ${s}px ${FONT}`;return{w,f,i,s,tw:cv.measureText(w).width,th:s*0.98}});
+  const area=circ?Math.PI*rx*ry:4*rx*ry;
+  let k=100*Math.sqrt(area*0.52/boxes(100,0).reduce((a,b)=>a+b.tw*b.th,0));
+  k=Math.min(k,Math.min(W,H)*0.3);
+  const ax=rx/Math.max(rx,ry),ay=ry/Math.max(rx,ry),rMax=Math.hypot(rx,ry)+20;
+  const inside=(x,y,w,h)=>{
+    if(!circ)return x-w/2>=cx-rx&&x+w/2<=cx+rx&&y-h/2>=cy-ry&&y+h/2<=cy+ry;
+    for(const px of[x-w/2,x+w/2])for(const py of[y-h/2,y+h/2]){const a=(px-cx)/rx,b=(py-cy)/ry;if(a*a+b*b>1)return false}
+    return true};
+  let best=null;
+  for(let t=0;t<7;t++){
+    let s=st.seed*7919%2147483646+1;const rnd=()=>(s=s*16807%2147483647)/2147483647;
+    const placed=[],miss=[];
+    for(const b of boxes(k)){
+      const rot=st.ori==="m"&&b.i>=3&&rnd()<0.32;
+      const w=rot?b.th:b.tw,h=rot?b.tw:b.th,gap=2+b.s*0.06,phi=rnd()*6.283;
+      let ok=null;
+      for(let th=0,r=0;r<rMax;){
+        const x=cx+r*Math.cos(th+phi)*ax,y=cy+r*Math.sin(th+phi)*ay;
+        if(inside(x,y,w,h)&&!placed.some(p=>Math.abs(x-p.x)<(w+p.bw)/2+gap&&Math.abs(y-p.y)<(h+p.bh)/2+gap)){ok={x,y};break}
+        th+=Math.min(0.45,5/Math.max(r,2));r=1.9*th;
+      }
+      if(ok)placed.push({...b,x:ok.x,y:ok.y,bw:w,bh:h,rot,wt:wt(b.i)});else miss.push(b);
+    }
+    if(!best||placed.length>best.length)best=placed;
+    if(!miss.some(b=>b.i<40))break;
+    k*=0.92;
+  }
+  return best;
+}
+
+function render(){
+  if(!ready||!words.length)return;
+  const W=fig.clientWidth,H=fig.clientHeight;if(W<60||H<60)return;
+  lastW=W;lastH=H;
+  const pl=layout(W,H),pick=PAL[st.pal];
+  svg.setAttribute("viewBox",`0 0 ${W} ${H}`);
+  svg.setAttribute("class","p-"+st.pal);
+  svg.innerHTML=pl.map(p=>`<g class="w" data-i="${p.i}" transform="translate(${p.x.toFixed(1)} ${p.y.toFixed(1)})${p.rot?" rotate(-90)":""}"><text style="--d:${Math.min(p.i*16,1000)}ms;fill:var(--k${pick(p.i)})" font-size="${p.s.toFixed(1)}" font-weight="${p.wt}" text-anchor="middle" dominant-baseline="central" letter-spacing="${p.s>40?"-.02em":"0"}">${esc(p.w)}</text></g>`).join("");
+  $("wait").style.display="none";
+  focus();
+}
+
+function rankList(){
+  const max=words[0][1];
+  $("rank").innerHTML=words.slice(0,12).map(([w,f],i)=>`<li><button data-i="${i}"><span class="no">${i+1}</span><span>${esc(w)}</span><span class="bar" style="width:${(f/max*100).toFixed(1)}%"></span><span class="v">${f}</span></button></li>`).join("");
+}
+
+function info(i){const [w,f]=words[i];return{w,f,rank:i+1,top:Math.round(f/words[0][1]*100),share:(f/total*100).toFixed(1)}}
+
+function detail(i){
+  const d=$("det");
+  if(i==null){
+    d.innerHTML=`<h2>단어 살펴보기</h2><p class="hint">구름이나 순위 목록의 단어에 마우스를 올리면 빈도와 순위가 나옵니다. 누르면 고정되고, 빈 곳을 누르면 풀립니다.</p>`;
+    return}
+  const o=info(i),chars=[...new Set([...o.w])];
+  const rel=words.map((d,j)=>j).filter(j=>j!==i&&chars.some(c=>words[j][0].includes(c))).slice(0,8);
+  const col=`var(--k${PAL[st.pal](i)})`;
+  d.innerHTML=`<h2>${pin===i?"고정한 단어":"단어 살펴보기"}</h2><p class="big p-${st.pal}" style="color:${col}">${esc(o.w)}</p>
+  <dl class="stats"><div><dt>순위</dt><dd>${o.rank}위</dd></div><div><dt>빈도</dt><dd>${o.f}</dd></div><div><dt>1위 대비</dt><dd>${o.top}%</dd></div><div><dt>전체 비중</dt><dd>${o.share}%</dd></div></dl>
+  ${rel.length?`<div class="rel"><span class="hint" style="width:100%;font-size:13px">같은 글자가 들어간 단어</span>${rel.map(j=>`<button class="chip" data-i="${j}">${esc(words[j][0])}</button>`).join("")}</div>`:""}`;
+}
+
+function focus(){
+  const f=hov!=null?hov:pin;let set=null;
+  if(f!=null)set=new Set([f]);
+  else if(q){set=new Set();words.forEach((d,i)=>{if(d[0].includes(q))set.add(i)})}
+  svg.classList.toggle("dim",!!set);
+  svg.querySelectorAll(".w").forEach(g=>g.classList.toggle("on",!!set&&set.has(+g.dataset.i)));
+  $("rank").querySelectorAll("button").forEach(b=>b.classList.toggle("on",!!set&&set.has(+b.dataset.i)));
+  if(f!=null)detail(f);
+  else if(q){const d=$("det");d.innerHTML=`<h2>‘${esc(q)}’ 검색</h2><p class="hint">${set.size?`<b>${set.size}개</b> 단어에 들어 있습니다.`:"들어 있는 단어가 없습니다."}</p>${set.size?`<div class="rel">${[...set].slice(0,14).map(j=>`<button class="chip" data-i="${j}">${esc(words[j][0])}</button>`).join("")}</div>`:""}`}
+  else detail(null);
+}
+
+function showTip(i,ev){
+  const o=info(i),r=fig.getBoundingClientRect();
+  tip.innerHTML=`<b>${esc(o.w)}</b> · ${o.rank}위<br>빈도 ${o.f} · 전체의 ${o.share}%`;
+  const x=Math.max(70,Math.min(r.width-70,ev.clientX-r.left));
+  tip.style.left=x+"px";tip.style.top=Math.max(60,ev.clientY-r.top)+"px";tip.style.opacity=1;
+}
+
+svg.addEventListener("pointermove",e=>{const g=e.target.closest(".w");if(g){const i=+g.dataset.i;if(hov!==i){hov=i;focus()}showTip(i,e)}else if(hov!=null){hov=null;tip.style.opacity=0;focus()}});
+svg.addEventListener("pointerleave",()=>{hov=null;tip.style.opacity=0;focus()});
+svg.addEventListener("click",e=>{const g=e.target.closest(".w");const i=g?+g.dataset.i:null;pin=(i==null||pin===i)?null:i;if(e.pointerType!=="mouse"){hov=null;tip.style.opacity=0}focus()});
+$("rank").addEventListener("pointerover",e=>{const b=e.target.closest("button");if(b){hov=+b.dataset.i;focus()}});
+$("rank").addEventListener("pointerleave",()=>{hov=null;focus()});
+$("rank").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const i=+b.dataset.i;pin=pin===i?null:i;focus()});
+$("det").addEventListener("click",e=>{const b=e.target.closest("[data-i]");if(!b)return;pin=+b.dataset.i;hov=null;focus()});
+
+function seg(id,key){
+  const el=$(id);
+  const sync=()=>el.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.v===st[key]));
+  el.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;st[key]=b.dataset.v;sync();save();render()});
+  sync();
+}
+seg("pal","pal");seg("shape","shape");seg("ori","ori");
+$("n").addEventListener("input",e=>{st.n=+e.target.value;$("nOut").value=st.n;pin=null;save();prep();rankList();clearTimeout(nT);nT=setTimeout(render,90)});
+let nT=0;
+$("shuffle").addEventListener("click",()=>{st.seed=(st.seed%9973)+1+Math.floor(Math.random()*500);save();render()});
+const qIn=$("q");
+qIn.addEventListener("input",()=>{q=qIn.value.trim();pin=null;focus()});
+document.querySelectorAll(".chip[data-q]").forEach(c=>c.addEventListener("click",()=>{qIn.value=q===c.dataset.q?"":c.dataset.q;q=qIn.value;pin=null;focus()}));
+
+const ta=$("ta"),msg=$("msg");
+const toText=d=>d.map(([w,f])=>`${w} ${f}`).join("\n");
+ta.value=toText(data);
+$("apply").addEventListener("click",()=>{
+  const out=[];
+  for(const line of ta.value.split(/\n/)){const m=line.trim().match(/^(.+?)[\s,\t]+(\d+(?:\.\d+)?)$/);if(m&&+m[2]>0)out.push([m[1].trim(),+m[2]])}
+  if(out.length<3){msg.textContent="단어와 숫자가 있는 줄이 3개 이상 필요합니다.";return}
+  data=out;st.n=out.length;pin=null;try{localStorage.setItem("wc-data-v1",JSON.stringify(data))}catch(e){}
+  save();prep();rankList();render();msg.textContent=`${out.length}개 단어를 적용했습니다.`;
+});
+$("reset").addEventListener("click",()=>{data=SAMPLE.slice();st.n=SAMPLE.length;ta.value=toText(data);pin=null;try{localStorage.removeItem("wc-data-v1")}catch(e){}save();prep();rankList();render();msg.textContent="예시 값으로 되돌렸습니다."});
+$("copy").addEventListener("click",()=>{const t="단어\t빈도\n"+data.map(d=>d.join("\t")).join("\n");try{navigator.clipboard.writeText(t).then(()=>msg.textContent="목록을 복사했습니다.",()=>msg.textContent="복사가 막혀 있습니다. 위 칸에서 직접 복사해 주세요.")}catch(e){msg.textContent="복사가 막혀 있습니다. 위 칸에서 직접 복사해 주세요."}});
+
+let rT=0;
+const ro=new ResizeObserver(()=>{clearTimeout(rT);rT=setTimeout(()=>{if(Math.abs(fig.clientWidth-lastW)>4||Math.abs(fig.clientHeight-lastH)>4)render()},120)});
+ro.observe(fig);
+
+prep();rankList();detail(null);
+const txt=SAMPLE.map(d=>d[0]).join("")+data.map(d=>d[0]).join("");
+const loads=[500,700,800].map(w=>document.fonts?document.fonts.load(`${w} 40px "Noto Sans KR"`,txt):Promise.resolve());
+Promise.race([Promise.all(loads),new Promise(r=>setTimeout(r,3500))]).catch(()=>{}).then(()=>{ready=true;render()});
+}
+</script>
+</body>
+</html>
